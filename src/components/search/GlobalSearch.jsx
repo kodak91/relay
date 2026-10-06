@@ -48,13 +48,21 @@ export default function GlobalSearch({ isOpen, onClose, projects, onJumpToMessag
 
   const matchedMessages = useMemo(() => {
     if (!q) return [];
-    return messages
-      .filter((m) =>
+    const results = [];
+    for (const m of messages) {
+      const directMatch =
         m.text?.toLowerCase().includes(q) ||
         m.title?.toLowerCase().includes(q) ||
-        m.senderName?.toLowerCase().includes(q)
-      )
-      .slice(0, 12);
+        m.senderName?.toLowerCase().includes(q);
+      if (directMatch) results.push({ message: m, reply: null });
+      // 메시지 스레드의 댓글(답글)도 함께 검색
+      (m.thread || []).forEach((r) => {
+        if (r.text?.toLowerCase().includes(q) || r.senderName?.toLowerCase().includes(q)) {
+          results.push({ message: m, reply: r });
+        }
+      });
+    }
+    return results.slice(0, 12);
   }, [messages, q]);
 
   const matchedTasks = useMemo(() => {
@@ -80,7 +88,7 @@ export default function GlobalSearch({ isOpen, onClose, projects, onJumpToMessag
           <input
             ref={inputRef}
             className="gsearch-input"
-            placeholder="메시지·태스크 검색…"
+            placeholder="메시지·댓글·태스크 검색…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -95,13 +103,16 @@ export default function GlobalSearch({ isOpen, onClose, projects, onJumpToMessag
           )}
           {matchedMessages.length > 0 && (
             <div className="gsearch-section">
-              <div className="gsearch-section-hd">💬 메시지 — {activeProject ? '현재 워크스페이스' : '워크스페이스를 선택하세요'}</div>
-              {matchedMessages.map((m) => (
-                <div key={m.id} className="gsearch-item" onClick={() => handleMsgClick(m)}>
-                  <span className="gsearch-tag">{TYPE_LABELS[m.type] || m.type}</span>
+              <div className="gsearch-section-hd">💬 메시지·댓글 — {activeProject ? '현재 워크스페이스' : '워크스페이스를 선택하세요'}</div>
+              {matchedMessages.map(({ message: m, reply }, i) => (
+                <div key={reply ? `${m.id}-reply-${i}` : m.id} className="gsearch-item" onClick={() => handleMsgClick(m)}>
+                  <span className="gsearch-tag">{reply ? '댓글' : (TYPE_LABELS[m.type] || m.type)}</span>
                   <div className="gsearch-item-body">
-                    <div className="gsearch-item-text">{m.title || m.text?.slice(0, 80) || '(내용 없음)'}</div>
-                    <div className="gsearch-item-meta">{m.senderName}{m.ts ? ` · ${m.ts}` : ''}</div>
+                    <div className="gsearch-item-text">{reply ? (reply.text?.slice(0, 80) || '(내용 없음)') : (m.title || m.text?.slice(0, 80) || '(내용 없음)')}</div>
+                    <div className="gsearch-item-meta">
+                      {reply ? reply.senderName : m.senderName}{(reply?.ts || m.ts) ? ` · ${reply?.ts || m.ts}` : ''}
+                      {reply && <span style={{ opacity: 0.7 }}> · "{m.title || m.text?.slice(0, 30) || '원글'}"에 남긴 댓글</span>}
+                    </div>
                   </div>
                   <span className="gsearch-item-arrow">→</span>
                 </div>
