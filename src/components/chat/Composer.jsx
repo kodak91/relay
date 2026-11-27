@@ -244,63 +244,6 @@ function FilePreviewZone({ files, onRemove }) {
   );
 }
 
-const RECENT_KB_KEY = 'relay_recent_kb';
-function getRecentIds() {
-  try { return JSON.parse(localStorage.getItem(RECENT_KB_KEY) || '[]'); } catch { return []; }
-}
-function pushRecentId(id) {
-  const next = [id, ...getRecentIds().filter((v) => v !== id)].slice(0, 5);
-  try { localStorage.setItem(RECENT_KB_KEY, JSON.stringify(next)); } catch {}
-}
-
-function KBSuggestions({ pendingFiles = [], text, folders, selectedId, onSelect }) {
-  const recentIds = getRecentIds();
-  // Score folders by file name keywords + typed text keywords
-  const keywords = [
-    ...text.toLowerCase().split(/\s+/).filter((w) => w.length > 1),
-    ...pendingFiles.map((f) =>
-      f.name.toLowerCase().replace(/\.[^.]+$/, '').replace(/[-_.]/g, ' ').split(/\s+/)
-    ).flat().filter((w) => w.length > 1),
-  ];
-  const scored = folders.map((f) => {
-    const name = f.name.toLowerCase();
-    const score = keywords.filter((k) => name.includes(k)).length;
-    const recentRank = recentIds.indexOf(f.id);
-    return { ...f, score, recentRank };
-  });
-  const recents = scored.filter((f) => f.recentRank >= 0).sort((a, b) => a.recentRank - b.recentRank).slice(0, 2);
-  const suggestions = scored.filter((f) => f.recentRank < 0 && f.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
-  const fallback = keywords.length === 0 && recents.length === 0 ? scored.slice(0, 3) : [];
-  const shown = [...new Map([...recents, ...suggestions, ...fallback].map((f) => [f.id, f])).values()];
-
-  return (
-    <div className="composer-kb-row">
-      <span className="composer-kb-label">💾 저장</span>
-      {shown.map((f) => (
-        <button
-          key={f.id}
-          className={'composer-kb-chip' + (selectedId === f.id ? ' on' : '')}
-          onClick={() => {
-            const next = selectedId === f.id ? null : f.id;
-            if (next) pushRecentId(next);
-            onSelect(next);
-          }}
-          title={f.drivePath || f.name}
-        >
-          {f.recentRank >= 0 ? '⏱' : (f.isRoot ? '🗂' : '📁')} {f.name}
-          {f.driveFolderId && <span className="composer-kb-drive-badge">G</span>}
-        </button>
-      ))}
-      <button
-        className={'composer-kb-chip more' + (selectedId === '__manual__' ? ' on' : '')}
-        onClick={() => onSelect(selectedId === '__manual__' ? null : '__manual__')}
-      >
-        {selectedId === '__manual__' ? '✓ 수동 저장' : '수동 저장…'}
-      </button>
-    </div>
-  );
-}
-
 function extractLeadingTags(text) {
   const match = text.trimStart().match(/^(#\S+(?:\s+|$))+/);
   return match ? (match[0].match(/#\S+/g) || []) : [];
@@ -316,7 +259,7 @@ function cleanMarkdown(md) {
     .trim();
 }
 
-export default function Composer({ onSend, onFileUpload, onOpenMeeting, onPMAI, members = [], kbFolders = [], recentMessages = [], activeTag = 'all' }) {
+export default function Composer({ onSend, onFileUpload, onOpenMeeting, onPMAI, members = [], onAddFiles = null, recentMessages = [], activeTag = 'all' }) {
   const [text, setText] = useState('');
   const [type, setType] = useState('text');
   const [importance, setImportance] = useState(0);
@@ -324,7 +267,6 @@ export default function Composer({ onSend, onFileUpload, onOpenMeeting, onPMAI, 
   const [showAI, setShowAI] = useState(false);
   const [showTypeMenu, setShowTypeMenu] = useState(false);
   const [pendingFiles, setPendingFiles] = useState([]);
-  const [selectedKBFolderId, setSelectedKBFolderId] = useState(null);
   const internalFileRef = useRef(null);
   const actionsRef = useRef(null);
   const taWrapRef = useRef(null);
@@ -388,6 +330,12 @@ export default function Composer({ onSend, onFileUpload, onOpenMeeting, onPMAI, 
   const addFilesRef = useRef(null);
   const placeholderRef = useRef('');
   addFilesRef.current = addFiles;
+
+  // 채팅창 아무 데나 파일을 드롭해도 이 대기열로 들어오도록 ChatMain 에 노출
+  useEffect(() => {
+    onAddFiles?.(addFiles);
+    return () => onAddFiles?.(null);
+  });
 
   const isCasual = type === 'casual';
   const isDecision = type === 'decision';
@@ -558,10 +506,9 @@ export default function Composer({ onSend, onFileUpload, onOpenMeeting, onPMAI, 
       // 캡션 선두 태그 + 현재 태그 탭(activeTag)을 첨부 메시지에도 부여
       const fileTags = extractLeadingTags(caption);
       if (activeTag && activeTag !== 'all' && !fileTags.includes(activeTag)) fileTags.push(activeTag);
-      onFileUpload?.(pendingFiles.map((f) => f.file), selectedKBFolderId, caption, fileTags);
+      onFileUpload?.(pendingFiles.map((f) => f.file), caption, fileTags);
       pendingFiles.forEach((f) => { if (f.preview) URL.revokeObjectURL(f.preview); });
       setPendingFiles([]);
-      setSelectedKBFolderId(null);
       editor?.commands.clearContent();
       setText('');
       return;
@@ -909,16 +856,6 @@ export default function Composer({ onSend, onFileUpload, onOpenMeeting, onPMAI, 
           <FilePreviewZone files={pendingFiles} onRemove={removeFile} />
         )}
 
-        {/* KB/Drive save suggestions when files pending */}
-        {pendingFiles.length > 0 && kbFolders.length > 0 && (
-          <KBSuggestions
-            pendingFiles={pendingFiles}
-            text={text}
-            folders={kbFolders}
-            selectedId={selectedKBFolderId}
-            onSelect={setSelectedKBFolderId}
-          />
-        )}
 
         </div>
         <div className="actions" ref={actionsRef}>

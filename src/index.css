@@ -1129,28 +1129,6 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
 }
 .composer-file-card:hover .composer-file-rm { opacity: 1; }
 
-/* Issue 62: KB folder suggestions */
-.composer-kb-row {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  padding: 6px 12px; border-top: 1px solid var(--border);
-  background: var(--surface-2);
-}
-.composer-kb-label { font-size: 10px; color: var(--ink-mute); flex-shrink: 0; }
-.composer-kb-chip {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 3px 8px; border-radius: 12px; font-size: 11px;
-  border: 1px solid var(--border); background: var(--surface);
-  color: var(--ink-2); cursor: pointer; transition: all 0.12s; white-space: nowrap;
-}
-.composer-kb-chip:hover { background: var(--hover); border-color: var(--ink-3); color: var(--ink); }
-.composer-kb-chip.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); font-weight: 600; }
-.composer-kb-chip.more { color: var(--ink-3); font-style: italic; border-style: dashed; }
-.composer-kb-drive-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 14px; height: 14px; border-radius: 3px;
-  background: oklch(0.52 0.19 260); color: #fff;
-  font-size: 8px; font-weight: 800; margin-left: 3px; flex-shrink: 0;
-}
 .send {
   padding: 7px 16px; border-radius: var(--r-2);
   border: 0; background: var(--ink); color: var(--bg);
@@ -1370,7 +1348,7 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
 
 /* ── Upload progress ──────────────────────────────────────────────────── */
 .upload-progress {
-  position: relative; height: 28px; margin: 6px 20px;
+  position: relative; height: 28px; margin: 6px 20px; flex-shrink: 0;
   background: var(--surface-2); border-radius: var(--r-2);
   overflow: hidden; display: flex; align-items: center; padding: 0 10px;
   font-size: 12px; color: var(--ink-3);

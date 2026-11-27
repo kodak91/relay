@@ -12,7 +12,6 @@ import TagBar from './TagBar';
 import TasksTab from '../tasks/TasksTab';
 import MemberManagementModal from './MemberManagementModal';
 import KBTab from '../kb/KBTab';
-import KBSaveBanner from '../kb/KBSaveBanner';
 import MeetingScheduleModal, { MeetingLiveModal } from './MeetingModal';
 import { useMeetings } from '../../hooks/useMeetings';
 import NotionTab from '../notion/NotionTab';
@@ -20,7 +19,6 @@ import TicketTab from '../tickets/TicketTab';
 import { useTickets } from '../../hooks/useTickets';
 import { useKB } from '../../hooks/useKB';
 import { uploadFile, IMAGE_TYPES, formatFileSize } from '../../lib/uploadFile';
-import { getStoredToken } from '../../lib/driveApi';
 import { postToSlack, slackBotPost, slackBotUpdate, slackBotDelete } from '../../lib/slack';
 import { claudeComplete } from '../../lib/claude';
 import { addDoc, collection, serverTimestamp, updateDoc, doc } from 'firebase/firestore';
@@ -57,7 +55,7 @@ export default function ChatMain({ msgRefs, onJumpToMessage }) {
   const { meetings, markNotified } = useMeetings(activeProject);
   const { projects, updateProject, approveMember, rejectMember, removeMember, delegateLead } = useProjects(user?.uid);
   const { tickets, createTicket, updateTicket, deleteTicket } = useTickets(activeProject);
-  const { folders: kbFolders, files: kbFiles, saveFromChat: saveToKB } = useKB(activeProject);
+  const { files: kbFiles } = useKB(activeProject); // KB 탭·AI 컨텍스트용(채팅 업로드는 저장소 선택 없이 바로 전송)
   const { tasks, addTask } = useTasks(activeProject);
   const scrollRef = useRef(null);
   const didInitScrollRef = useRef(false);
@@ -79,8 +77,12 @@ export default function ChatMain({ msgRefs, onJumpToMessage }) {
   const [openThreads, setOpenThreads] = useState(new Set());
   const [dragging, setDragging] = useState(false);
   const dragCounter = useRef(0);
+  // 컴포저의 첨부 함수 — 채팅 영역 드롭을 그대로 대기열로 넘기기 위해 받아둔다
+  const composerAddFiles = useRef(null);
+  const registerComposerAddFiles = useCallback((fn) => { composerAddFiles.current = fn; }, []);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadInfo, setUploadInfo] = useState(null); // { name, index, total }
   const [uploadError, setUploadError] = useState('');
   const [showAnnouncements, setShowAnnouncements] = useState(false);
   const announceStorageKey = `announce_dismissed_${user?.uid || 'anon'}_${activeProject || ''}`;
@@ -90,7 +92,6 @@ export default function ChatMain({ msgRefs, onJumpToMessage }) {
     catch { setDismissedAnnounces(new Set()); }
   }, [announceStorageKey]);
   const [showMemberModal, setShowMemberModal] = useState(false);
-  const [pendingKBSave, setPendingKBSave] = useState(null); // { files, selectedFolderId }
   const [showMeeting, setShowMeeting] = useState(false);
   const [meetingInitialTitle, setMeetingInitialTitle] = useState('');
   // ID 기반으로 유지 → meetings onSnapshot과 항상 최신 동기화
@@ -103,7 +104,7 @@ export default function ChatMain({ msgRefs, onJumpToMessage }) {
   const meetingNotifRef = useRef(new Set());
 
   // Clear transient state when switching workspace
-  useEffect(() => { setPendingKBSave(null); setLiveMeetingId(null); setJumpContext(null); }, [activeProject]);
+  useEffect(() => { setLiveMeetingId(null); setJumpContext(null); }, [activeProject]);
 
   // Send a meeting_alert to chat when a scheduled meeting is ≤5 min away
   useEffect(() => {
@@ -508,21 +509,20 @@ export default function ChatMain({ msgRefs, onJumpToMessage }) {
     }
   };
 
-  // File upload: called from Composer on send. kbFolderId='__manual__' → show banner; folder ID → auto-save; null → no save.
-  const handleFiles = async (files, kbFolderId = null, caption = '', tags = []) => {
+  // 파일 업로드 — 컴포저에서 전송할 때 호출. 저장소(KB/드라이브) 선택 없이
+  // 바로 채팅에 올리고, 파일별 진행률을 컴포저 위 막대에 표시한다.
+  const handleFiles = async (files, caption = '', tags = []) => {
     if (!activeProject || !files?.length) return;
+    const fileArr = Array.from(files);
     setUploading(true);
     setUploadProgress(0);
     setUploadError('');
-    const kbPending = [];
-    const autoSave = kbFolderId && kbFolderId !== '__manual__';
-    // 자동 저장 시 이미 보유한 Drive 토큰을 재사용 (없으면 Firebase URL로 폴백)
-    const driveToken = autoSave ? getStoredToken() : null;
     try {
-      const fileArr = Array.from(files);
       for (let i = 0; i < fileArr.length; i++) {
         const file = fileArr[i];
         const isImage = IMAGE_TYPES.includes(file.type);
+        setUploadInfo({ name: file.name, index: i + 1, total: fileArr.length });
+        setUploadProgress(0);
         const url = await uploadFile(file, setUploadProgress);
         // First file carries the caption text + tags; subsequent files are clean
         await handleSend({
@@ -534,32 +534,6 @@ export default function ChatMain({ msgRefs, onJumpToMessage }) {
           text: i === 0 ? caption : '',
           tags: i === 0 ? (tags.length ? tags : (caption.match(/#\S+/g) || [])) : [],
         });
-        kbPending.push({
-          name: file.name,
-          ext: file.name.split('.').pop().toLowerCase(),
-          fileUrl: url,
-          size: formatFileSize(file.size),
-          blob: file,
-        });
-      }
-      if (autoSave && kbPending.length > 0) {
-        // Auto-save to selected KB/Drive folder (falls back to Firebase Storage URL if no Drive token)
-        for (const f of kbPending) {
-          try {
-            await saveToKB({
-              ...f,
-              folderId: kbFolderId,
-              uploader: user?.name || '',
-              uploaderUid: user?.uid || '',
-              token: driveToken,
-            });
-          } catch (e) {
-            console.warn('Auto KB save:', e.message);
-          }
-        }
-      } else if (kbPending.length > 0) {
-        // Show manual save banner (folder pre-selected if '__manual__' chosen)
-        setPendingKBSave({ files: kbPending, selectedFolderId: null });
       }
     } catch (e) {
       console.error('Upload failed:', e);
@@ -568,6 +542,7 @@ export default function ChatMain({ msgRefs, onJumpToMessage }) {
     } finally {
       setUploading(false);
       setUploadProgress(0);
+      setUploadInfo(null);
     }
   };
 
@@ -580,14 +555,23 @@ export default function ChatMain({ msgRefs, onJumpToMessage }) {
     dragCounter.current = Math.max(0, dragCounter.current - 1);
     if (dragCounter.current === 0) setDragging(false);
   };
-  const onDrop = (e) => { e.preventDefault(); dragCounter.current = 0; setDragging(false); if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files); };
+  // 드롭하면 곧바로 올리지 않고 컴포저 첨부 대기열에 넣는다 — 큰 파일일 때
+  // "반응이 없네?" 하는 공백을 없애고, 전송 전에 캡션·제거도 할 수 있다.
+  const onDrop = (e) => {
+    e.preventDefault();
+    dragCounter.current = 0;
+    setDragging(false);
+    if (e.dataTransfer?.files?.length) composerAddFiles.current?.(e.dataTransfer.files);
+  };
 
   // 파일 드롭 실패/창 밖 이탈 등으로 오버레이가 남는 경우 강제 해제
   useEffect(() => {
     const reset = () => { dragCounter.current = 0; setDragging(false); };
-    window.addEventListener('dragend', reset);
-    window.addEventListener('drop', reset);
-    return () => { window.removeEventListener('dragend', reset); window.removeEventListener('drop', reset); };
+    // capture 단계 — 컴포저(Tiptap) 드롭 핸들러가 stopPropagation 하면
+    // 버블 단계 window 리스너까지 안 와서 오버레이가 그대로 남아 있었다.
+    window.addEventListener('dragend', reset, true);
+    window.addEventListener('drop', reset, true);
+    return () => { window.removeEventListener('dragend', reset, true); window.removeEventListener('drop', reset, true); };
   }, []);
 
   const editMsg = useCallback(async (mid, newText) => {
@@ -962,12 +946,6 @@ ${fileLines || '(없음)'}`;
           <TagBar messages={messages} />
           {floatingDate && <div className="chat-date-float">{floatingDate}</div>}
           <div className="chat-scroll" ref={scrollElRef} onScroll={handleChatScroll}>
-            {uploading && (
-              <div className="upload-progress">
-                <div className="upload-bar" style={{ width: uploadProgress + '%' }} />
-                <span>업로드 중… {uploadProgress}%</span>
-              </div>
-            )}
             {uploadError && (
               <div style={{ margin: '6px 20px', padding: '8px 12px', background: 'var(--rose-bg)', border: '1px solid var(--rose-line)', borderRadius: 'var(--r-2)', fontSize: 12, color: 'var(--rose)' }}>
                 ⚠️ {uploadError}
@@ -1034,15 +1012,14 @@ ${fileLines || '(없음)'}`;
               </>
             )}
           </div>
-          {pendingKBSave && (
-            <KBSaveBanner
-              projectId={activeProject}
-              files={pendingKBSave.files || pendingKBSave}
-              initialFolderId={pendingKBSave.selectedFolderId || null}
-              user={user}
-              onSave={() => setPendingKBSave(null)}
-              onDismiss={() => setPendingKBSave(null)}
-            />
+          {uploading && (
+            <div className="upload-progress">
+              <div className="upload-bar" style={{ width: uploadProgress + '%' }} />
+              <span>
+                {uploadInfo?.total > 1 ? `(${uploadInfo.index}/${uploadInfo.total}) ` : ''}
+                {uploadInfo?.name ? `${uploadInfo.name} ` : ''}올리는 중… {uploadProgress}%
+              </span>
+            </div>
           )}
           <Composer
             onSend={handleSend}
@@ -1050,7 +1027,7 @@ ${fileLines || '(없음)'}`;
             onOpenMeeting={handleOpenMeeting}
             onPMAI={handlePMAI}
             members={activeProjectData?.members || []}
-            kbFolders={kbFolders}
+            onAddFiles={registerComposerAddFiles}
             recentMessages={messages.slice(-8)}
             activeTag={activeTag}
           />
