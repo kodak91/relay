@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "source": "firebase-reader",
+    "codebase": "workspace-reader",
+    "runtime": "nodejs22"
+  }
+}

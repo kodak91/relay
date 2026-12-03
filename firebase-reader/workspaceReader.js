@@ -1,22 +1,20 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { Buffer } from 'node:buffer';
-import { env as processEnv } from 'node:process';
+const { createHmac, timingSafeEqual } = require('node:crypto');
+const { Buffer } = require('node:buffer');
 
-const PATH = '/api/workspace-reader';
-const PRODUCTION_HOST = 'relay-theta-livid.vercel.app';
-const COOKIE = '__Host-relay_workspace_reader';
+
+const PATH = '/workspaceReader';
+const COOKIE = '__Secure-relay_workspace_reader';
 const DAY = 86400;
 const TTL = 7 * DAY;
 const LIMIT = 60;
 const TEXT_MAX = 2000;
 const MAX_REPLIES = 10;
 
-function settings(env) {
-  const projectId = env.RELAY_READER_PROJECT_ID?.trim();
-  const key = env.RELAY_READER_ACCESS_KEY;
-  if (env.VERCEL_ENV !== 'production' || !/^[a-zA-Z0-9_-]{1,128}$/.test(projectId || '')
-      || !/^[a-f0-9]{64}$/.test(key || '') || !env.FIREBASE_SERVICE_ACCOUNT) return null;
-  return { projectId, key, credential: env.FIREBASE_SERVICE_ACCOUNT };
+function settings({ projectId, key, host }) {
+  const workspace = projectId?.trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(workspace || '')
+      || !/^[a-f0-9]{64}$/.test(key || '') || !/^asia-northeast3-[a-z0-9-]+\.cloudfunctions\.net$/.test(host || '')) return null;
+  return { projectId: workspace, key, host };
 }
 
 const equal = (a, b) => typeof a === 'string' && typeof b === 'string'
@@ -51,7 +49,7 @@ function iso(value) {
   return Number.isFinite(date.getTime()) ? date.toISOString() : '';
 }
 
-export function projectTranscript(docs) {
+function projectTranscript(docs) {
   return docs.slice(0, LIMIT).flatMap(doc => {
     const raw = doc.data();
     const message = {
@@ -70,16 +68,7 @@ export function projectTranscript(docs) {
   });
 }
 
-async function readMessages({ projectId, credential }, now) {
-  const [{ getApps, initializeApp, cert }, { getFirestore, Timestamp }] = await Promise.all([
-    import('firebase-admin/app'), import('firebase-admin/firestore'),
-  ]);
-  const app = getApps().find(item => item.name === 'relay-workspace-reader')
-    ?? initializeApp({ credential: cert(JSON.parse(credential)) }, 'relay-workspace-reader');
-  return queryTranscript(getFirestore(app), projectId, now, ms => Timestamp.fromMillis(ms));
-}
-
-export async function queryTranscript(db, projectId, now, toTimestamp) {
+async function queryTranscript(db, projectId, now, toTimestamp) {
   const snapshot = await db.collection('projects').doc(projectId).collection('messages')
     .where('createdAt', '>=', toTimestamp((now - 14 * DAY) * 1000))
     .where('createdAt', '<=', toTimestamp(now * 1000))
@@ -104,7 +93,7 @@ const render = messages => layout(`<p>최근 14일 · 최대 ${LIMIT}개 메시�
   ).join('')}<small>메시지 ID: ${escape(m.id)}</small></article>`).join('')
   : '<p>표시할 최근 대화가 없습니다.</p>'}`);
 
-export function createHandler({ env = processEnv, read = readMessages, time = Date.now } = {}) {
+function createHandler({ getConfig, read, time = Date.now }) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'private, no-store, max-age=0');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
@@ -112,22 +101,22 @@ export function createHandler({ env = processEnv, read = readMessages, time = Da
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     const send = (status, html) => res.status(status).setHeader('Content-Type','text/html; charset=utf-8').send(html);
-    const config = settings(env);
-    if (!config || req.headers.host !== PRODUCTION_HOST) return send(404, 'Not found');
+    const config = settings(getConfig());
+    if (!config || req.headers.host !== config.host) return send(404, 'Not found');
     if (req.method !== 'POST' && req.method !== 'GET') {
       res.setHeader('Allow', 'GET, POST');
       return send(405, 'Method not allowed');
     }
     const now = Math.floor(time() / 1000);
     if (req.method === 'POST') {
-      if (req.headers.origin !== `https://${PRODUCTION_HOST}`
+      if (req.headers.origin !== `https://${config.host}`
         || req.headers['content-type']?.split(';')[0].trim() !== 'application/x-www-form-urlencoded')
         return send(403, 'Forbidden');
       const provided = typeof req.body === 'string'
         ? new URLSearchParams(req.body).get('accessKey') : req.body?.accessKey;
       if (!equal(provided, config.key)) return send(401, login(true));
       const expiry = now + TTL;
-      res.setHeader('Set-Cookie', `${COOKIE}=${expiry}.${sign(config, expiry)}; Path=/; Max-Age=${TTL}; HttpOnly; Secure; SameSite=Strict`);
+      res.setHeader('Set-Cookie', `${COOKIE}=${expiry}.${sign(config, expiry)}; Path=${PATH}; Max-Age=${TTL}; HttpOnly; Secure; SameSite=Strict`);
       res.setHeader('Location', PATH);
       return send(303, '');
     }
@@ -140,4 +129,4 @@ export function createHandler({ env = processEnv, read = readMessages, time = Da
   };
 }
 
-export default createHandler();
+module.exports = { createHandler, projectTranscript, queryTranscript };

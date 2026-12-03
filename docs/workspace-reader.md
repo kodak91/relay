@@ -1,36 +1,37 @@
 # Relay 프로젝트 읽기 전용 연결
 
-준비되기 전에는 주소가 404로 닫힙니다. 일반 팀원 초대, Firebase 권한 변경,
-신규 서비스 계정 키 발급은 필요하지 않습니다. 이 연결은 Relay의 기존 서버용
-Firebase 자격 증명을 서버에서만 사용합니다. 서버 SDK는 Firebase 보안 규칙이 아닌
-IAM으로 인증되므로, 이 경로의 프로젝트 고정과 응답 필드 제한을 풀면 안 됩니다.
+이 연결은 Firebase Functions에서 실행됩니다. 기존 Vercel 배포, Firestore 보안 규칙,
+팀 멤버 권한, 기존 Firebase 스케줄러를 건드리지 않습니다. Google이 발급하는
+함수 런타임 인증을 사용하므로 서비스 계정 JSON을 내려받거나 공유할 필요가 없습니다.
 
-## 활성화 (Relay 운영자)
+## 운영자가 배포하기
 
-1. Firestore의 `projects`에서 **승인한 프로젝트의 문서 ID**를 이름과 함께 확인합니다.
-   프로젝트 초대 코드나 팀원 UID가 아닙니다.
-2. Vercel Relay 프로젝트의 **Production**에 `RELAY_READER_PROJECT_ID`를 설정합니다.
-   `RELAY_READER_ACCESS_KEY`는 보안 저장소에서 새로 만든 무작위 32바이트(소문자 64자리
-   16진수)로 설정하고, Sensitive 옵션을 사용합니다. 값을 채팅, PR, URL, 로그에 넣지 않습니다.
-   기존 `FIREBASE_SERVICE_ACCOUNT`는 재사용하며 클라이언트에 제공하지 않습니다.
-3. 변경을 검토한 뒤 프로덕션을 배포합니다. 프리뷰와 다른 호스트에서는 항상 닫힙니다.
-4. `https://relay-theta-livid.vercel.app/api/workspace-reader`에서 로그인합니다.
-   연결에서는 안전한 브라우저 입력창 또는 브라우저 직접 입력만 사용합니다.
-   새 탭에서 첫 로그인은 Relay 운영자가 승인합니다.
+1. Firebase 콘솔의 Firestore `projects`에서 승인할 워크스페이스의 문서 ID를 확인합니다.
+   Relay 초대 코드나 Firebase 프로젝트 ID와 다릅니다.
+2. 승인한 문서 ID를 로컬 `firebase-reader/.env.<Firebase project ID>`의
+   `RELAY_READER_PROJECT_ID`에 설정합니다. 실제 문서 ID를 공개 저장소에 커밋하지 않습니다.
+3. 배포 권한이 있는 Google 계정으로 Firebase CLI에 로그인하고, **해당 Firebase 프로젝트**의
+   Secret Manager에 소문자 64자리의 무작위 32바이트 키를 저장합니다.
+   아래 명령의 대화형 입력에만 넣고, 채팅이나 CLI 명령 인수에 키를 쓰지 않습니다.
 
-## 범위와 확인
+   ```shell
+   firebase --project <Firebase-project-ID> functions:secrets:set RELAY_READER_ACCESS_KEY
+   firebase --project <Firebase-project-ID> --config firebase.reader.json deploy --only functions:workspace-reader
+   ```
 
-- 설정한 프로젝트의 최근 14일간 메시지 중 최대 60개와 메시지당 최신 답글 10개만 표시합니다.
-  응답에는 이름, 시각, 유형, 텍스트와 메시지 ID만 포함합니다. 첨부파일, 고객정보 별도
-  필드, 다른 프로젝트와 다른 컬렉션은 조회하거나 내보내지 않습니다.
-  일반 URL과 Relay의 팀 공유 경로는 표시하지 않습니다. 대화 본문 안에 직접 적힌
-  민감정보의 자동 비식별화를 보장하지는 않습니다.
-- 시크릿 미설정·프리뷰·다른 호스트에서 404, 익명 접근 시 로그인 화면, 잘못된 키는
-  401인지 확인합니다. 성공 후 승인한 프로젝트 메시지만 읽히고 Relay에 새 메시지나
-  상태 변경이 없는지 확인합니다.
-- 세션은 7일 후 만료됩니다. 키를 교체하거나 환경변수를 제거하고 재배포하면
-  새 배포에서는 기존 세션이 더 이상 유효하지 않습니다. 이전 프로덕션 배포로
-  롤백할 경우 이전 키가 다시 유효해질 수 있으므로 변경 후 롤백 정책도 확인합니다.
-- 이 경로는 읽기 전용입니다. 봇 멘션 처리, 답글 쓰기, 자동 모니터링은 포함하지 않습니다.
+4. 배포가 출력한 서울 리전 `cloudfunctions.net/workspaceReader` 주소를 사용합니다.
+   로그아웃 상태에서 대화가 보이지 않는지 확인한 뒤 승인된 창으로 들어가 키를 입력합니다.
+   기본 동작은 읽기 전용이며 대화 전송, 읽음 처리, 첨부파일 조회는 하지 않습니다.
 
-로컬 테스트: `node --test tests/workspace-reader.test.js`.
+## 범위와 철회
+
+- 서버가 승인한 단일 워크스페이스에만 Firestore 읽기 쿼리를 보냅니다.
+  최근 14일의 최신 메시지 최대 60개 및 메시지당 최신 답글 10개만 표시합니다.
+  첨부 메타데이터와 URL은 표시하지 않습니다. 대화 본문에 직접 적힌 개인정보까지
+  자동 비식별화하는 기능은 아닙니다.
+- 일반 인증이 없는 GET은 로그인 화면만 표시하고, 잘못된 키는 401을 반환합니다.
+  클라이언트가 보낸 프로젝트 선택 값은 권한에 영향을 주지 않습니다.
+  함수가 허용한 호스트 이외에는 404를 반환합니다.
+- 브라우저 세션은 7일 후 만료됩니다. 키를 교체한 뒤 해당 함수만 재배포하면
+  새 버전에서 이전 세션이 무효화됩니다. 사용하지 않을 경우 함수만 내립니다.
+- 로컬 테스트: `node --test tests/workspace-reader.test.js`.

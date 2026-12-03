@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHandler, projectTranscript, queryTranscript } from '../api/workspace-reader.js';
+import reader from '../firebase-reader/workspaceReader.js';
+const { createHandler, projectTranscript, queryTranscript } = reader;
 
-const host = 'relay-theta-livid.vercel.app';
+const host = 'asia-northeast3-fixture.cloudfunctions.net';
 const when = Date.parse('2026-12-03T10:00:00Z');
 const key = '91'.repeat(32); // Synthetic fixture, never a production access key.
-const env = { VERCEL_ENV: 'production', FIREBASE_SERVICE_ACCOUNT: 'test-only',
-  RELAY_READER_PROJECT_ID: 'hs-123', RELAY_READER_ACCESS_KEY: key };
+const env = { host, projectId: 'hs-123', key };
+const handler = ({ env = { host, projectId: 'hs-123', key }, ...rest } = {}) =>
+  createHandler({ getConfig: () => env, ...rest });
 const request = (method = 'GET', options = {}) => ({
   ...options, method, headers: { host, ...options.headers },
 });
@@ -24,19 +26,19 @@ async function invoke(handler, req) {
   return output;
 }
 
-test('missing config, preview and wrong host all fail closed', async () => {
+test('missing config, unapproved host and mismatched host all fail closed', async () => {
   for (const [e, req] of [
-    [{ ...env, RELAY_READER_PROJECT_ID: '' }, request()],
-    [{ ...env, VERCEL_ENV: 'preview' }, request()],
-    [{ ...env, RELAY_READER_ACCESS_KEY: 'weak' }, request()],
+    [{ ...env, projectId: '' }, request()],
+    [{ ...env, host: 'preview.example' }, request()],
+    [{ ...env, key: 'weak' }, request()],
     [env, request('GET', { headers: { host: 'another.vercel.app' } })],
   ]) {
-    assert.equal((await invoke(createHandler({ env: e, read: () => assert.fail('must not read') }), req)).status, 404);
+    assert.equal((await invoke(handler({ env: e, read: () => assert.fail('must not read') }), req)).status, 404);
   }
 });
 
 test('no DB access from unauthenticated, cross-origin, query credentials or unsupported methods', async () => {
-  const h = createHandler({ env, time: () => when, read: () => assert.fail('must not read') });
+  const h = handler({ env, time: () => when, read: () => assert.fail('must not read') });
   const anon = await invoke(h, request('GET', { query: { accessKey: key, project: 'other' } }));
   assert.match(anon.body, /type="password"/);
   assert.match(anon.headers['Cache-Control'], /no-store/);
@@ -53,10 +55,10 @@ test('verified session is project-bound, expires, and is revoked when key rotate
     assert.equal(projectId, 'hs-123');
     return [{ id: 'msg-1', at: '2026-12-02', name: '테스트', type: 'approval', body: '<script>alert(1)</script>', replies: [] }];
   };
-  const h = createHandler({ env, time: () => when, read });
+  const h = handler({ env, time: () => when, read });
   const login = await invoke(h, form(key));
   assert.equal(login.status, 303);
-  assert.equal(login.headers.Location, '/api/workspace-reader');
+  assert.equal(login.headers.Location, '/workspaceReader');
   const cookie = login.headers['Set-Cookie'];
   assert.match(cookie, /HttpOnly; Secure; SameSite=Strict/);
   assert.equal(cookie.includes(key), false);
@@ -70,10 +72,10 @@ test('verified session is project-bound, expires, and is revoked when key rotate
   assert.match((await invoke(h, dup)).body, /type="password"/);
   assert.match((await invoke(h, request('GET', { headers: { cookie: cookieParam.slice(0, -1) + 'x' } }))).body, /type="password"/);
   for (const opts of [
-    { env: { ...env, RELAY_READER_ACCESS_KEY: '42'.repeat(32) }, time: () => when },
-    { env: { ...env, RELAY_READER_PROJECT_ID: 'other' }, time: () => when },
+    { env: { ...env, key: '42'.repeat(32) }, time: () => when },
+    { env: { ...env, projectId: 'other' }, time: () => when },
     { env, time: () => when + 7 * 86400000 },
-  ]) assert.match((await invoke(createHandler({ ...opts, read }), req)).body, /type="password"/);
+  ]) assert.match((await invoke(handler({ ...opts, read }), req)).body, /type="password"/);
   assert.equal(hits, 1);
 });
 
