@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 import useAppStore from '../../store/appStore';
 import { useProjects } from '../../hooks/useProjects';
 import { useUnreadCounts } from '../../hooks/useUnreadCounts';
@@ -16,8 +18,8 @@ const PROJECT_COLORS = [
 ];
 
 export default function LeftSidebar({ mobileOpen, onMobileClose, onMobileNav }) {
-  const { activeProject, setActiveProject, activeChannel, setActiveChannel, user } = useAppStore();
-  const { projects, updateProject, deleteProject, joinByCode } = useProjects(user?.uid);
+  const { activeProject, setActiveProject, activeChannel, setActiveChannel, user, setUser } = useAppStore();
+  const { projects, loading: projectsLoading, updateProject, deleteProject, joinByCode } = useProjects(user?.uid);
   const active = projects.filter((p) => p.status !== '보관' && p.status !== '삭제됨');
   const { counts: unreadCounts, markRead } = useUnreadCounts(active, user?.uid);
   const [showNewProject, setShowNewProject] = useState(false);
@@ -49,6 +51,31 @@ export default function LeftSidebar({ mobileOpen, onMobileClose, onMobileNav }) 
     if (total > 0) navigator.setAppBadge(total).catch(() => {});
     else navigator.clearAppBadge?.().catch(() => {});
   }, [unreadCounts, activeProject, activeChannel]);
+
+  // 앱을 켰을 때 메인 프로젝트 채팅부터 연다. 처음 한 번만 — 알림을 눌러 들어왔거나
+  // 이미 다른 화면을 골랐으면 그쪽을 우선하고, 보관·삭제·탈퇴한 프로젝트는 건너뛴다.
+  const openedMain = useRef(false);
+  useEffect(() => {
+    if (openedMain.current || projectsLoading) return;
+    openedMain.current = true;
+    const mainId = user?.mainProjectId;
+    if (activeProject || activeChannel !== 'chat' || !active.some((p) => p.id === mainId)) return;
+    markRead(mainId);
+    setActiveProject(mainId);
+  });
+
+  // users/{uid} 에 저장해서 PC·폰 어디서 켜도 같은 프로젝트가 열린다
+  const toggleMain = async (id, e) => {
+    e.stopPropagation();
+    setMenuId(null);
+    const mainProjectId = user.mainProjectId === id ? null : id;
+    try {
+      await setDoc(doc(db, 'users', user.uid), { mainProjectId }, { merge: true });
+      setUser({ ...useAppStore.getState().user, mainProjectId });
+    } catch {
+      alert('메인 프로젝트를 저장하지 못했습니다. 잠시 후 다시 시도해주세요.');
+    }
+  };
 
   const startEdit = (p, e) => {
     e.stopPropagation();
@@ -115,6 +142,8 @@ export default function LeftSidebar({ mobileOpen, onMobileClose, onMobileNav }) 
             editingName={editingName}
             menuOpen={menuId === p.id}
             unreadCount={unreadCounts[p.id] || 0}
+            isMain={user?.mainProjectId === p.id}
+            onToggleMain={(e) => toggleMain(p.id, e)}
             onEditNameChange={setEditingName}
             onEditConfirm={() => confirmEdit(p.id)}
             onMenuOpen={(e) => { e.stopPropagation(); setMenuId(menuId === p.id ? null : p.id); }}
@@ -238,7 +267,7 @@ export default function LeftSidebar({ mobileOpen, onMobileClose, onMobileNav }) 
   );
 }
 
-function ProjectItem({ p, active, onClick, muted, editing, editingName, menuOpen, unreadCount = 0, onEditNameChange, onEditConfirm, onMenuOpen, onStartEdit, onArchive, archiveLabel = '보관', onDelete, menuRef }) {
+function ProjectItem({ p, active, onClick, muted, editing, editingName, menuOpen, unreadCount = 0, isMain, onToggleMain, onEditNameChange, onEditConfirm, onMenuOpen, onStartEdit, onArchive, archiveLabel = '보관', onDelete, menuRef }) {
   const inputRef = useRef(null);
   useEffect(() => { if (editing && inputRef.current) inputRef.current.focus(); }, [editing]);
 
@@ -265,10 +294,12 @@ function ProjectItem({ p, active, onClick, muted, editing, editingName, menuOpen
         )}
       </div>
       <div className="meta" style={{ position: 'relative' }}>
+        {isMain && <span className="proj-main-badge" title="앱을 켜면 이 프로젝트부터 열립니다">메인</span>}
         {unreadCount > 0 && !active && <span className="unread-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
         <button className="proj-menu-btn" onClick={onMenuOpen} title="편집">⋯</button>
         {menuOpen && (
           <div className="proj-menu" ref={menuRef}>
+            {onToggleMain && <button onClick={onToggleMain}>{isMain ? '메인 해제' : '메인 프로젝트로'}</button>}
             <button onClick={onStartEdit}>이름 변경</button>
             <button onClick={onArchive}>{archiveLabel}</button>
             <button className="danger" onClick={onDelete}>삭제</button>

@@ -371,6 +371,14 @@ p { margin: 0; }
   line-height: 1; cursor: pointer;
 }
 .proj:hover .proj-menu-btn { opacity: 1; }
+@media (hover: none) { /* 터치 기기엔 hover 가 없어 ⋯ 버튼이 안 보인다 */
+  .proj-menu-btn { opacity: 1; padding: 8px 10px; margin-right: -8px; }
+}
+.proj-main-badge {
+  font-size: 10px; font-weight: 700; color: var(--accent);
+  background: var(--accent-soft); border: 1px solid var(--accent-line);
+  border-radius: 999px; padding: 1px 6px; white-space: nowrap;
+}
 .proj-menu {
   position: absolute; right: 0; top: calc(100% + 4px);
   background: var(--surface); border: 1px solid var(--border);
@@ -378,7 +386,7 @@ p { margin: 0; }
   z-index: 200; min-width: 120px; overflow: hidden;
 }
 .proj-menu button {
-  display: block; width: 100%; text-align: left;
+  display: block; width: 100%; text-align: left; white-space: nowrap;
   padding: 8px 14px; border: 0; background: transparent;
   font-size: 13px; color: var(--ink); cursor: pointer;
 }

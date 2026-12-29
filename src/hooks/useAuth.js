@@ -31,6 +31,7 @@ export function useAuth() {
             name: profile.name || firebaseUser.displayName || firebaseUser.email,
             role: pos ? positionToRole(pos) : (profile.role || 'member'),
             position: pos || profile.role || '팀원',
+            mainProjectId: profile.mainProjectId || null, // 앱을 켤 때 먼저 열 프로젝트
             initial: (profile.name || firebaseUser.displayName || firebaseUser.email || '?')[0],
           });
         } catch {
