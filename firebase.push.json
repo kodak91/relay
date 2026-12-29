@@ -1,0 +1,8 @@
+{
+  "functions": {
+    "source": "firebase-push",
+    "codebase": "push",
+    "runtime": "nodejs22",
+    "ignore": ["node_modules", "*.test.js", "*.log"]
+  }
+}

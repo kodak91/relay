@@ -7,6 +7,7 @@ import { useGlobalMessages } from '../../hooks/useGlobalMessages';
 import { usePersonalTasks, taskDate, todayStr } from '../../hooks/usePersonalTasks';
 import { useTickets } from '../../hooks/useTickets';
 import { showDesktopNotification } from '../../lib/messageNav';
+import PanelResizer from './PanelResizer';
 
 const TYPE_LABELS = {
   approval: '컨펌', decision: '결정', vote: '투표',
@@ -203,6 +204,7 @@ export default function RightSidebar({ onJumpToMessage, mobilePanel, onMobilePan
 
   return (
     <aside className={'col-right' + (mobilePanel ? ' mob-panel' : '')}>
+      <PanelResizer />
       <div className="mob-panel-hd">
         <span style={{ fontWeight: 700, fontSize: 14 }}>업무 현황</span>
         <button className="mob-panel-close" onClick={onMobilePanelClose}>✕</button>

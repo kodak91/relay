@@ -272,7 +272,7 @@ function TaskRow({ task, onToggle, tickets = [], onLinkTicket, onUpdateDetail })
   );
 }
 
-function TaskAddBar({ members, onAdd, today }) {
+function TaskAddBar({ members, onAdd, today, preferredUid }) {
   const [title, setTitle] = useState('');
   const [assigneeUid, setAssigneeUid] = useState(members[0]?.uid || '');
   const [date, setDate] = useState(today);
@@ -283,6 +283,9 @@ function TaskAddBar({ members, onAdd, today }) {
     const valid = new Set(members.map((m) => m.uid));
     if (!valid.has(assigneeUid)) setAssigneeUid(members[0]?.uid || '');
   }, [members, assigneeUid]);
+
+  // 위에서 특정 사람을 골라 보고 있으면 담당자 기본값도 그 사람으로 맞춘다
+  useEffect(() => { if (preferredUid) setAssigneeUid(preferredUid); }, [preferredUid]);
 
   const handleAdd = async () => {
     const cleanTitle = title.trim();
@@ -495,17 +498,60 @@ function MemberColumn({ member, tasks, onToggle, onUpdateTask, tickets, projectI
   );
 }
 
+const DASH_OPEN_KEY = 'relay_tasks_dashboard_open';
+const ALL_MEMBERS = 'all';
+
 export default function TasksTab({ projectId, project, tickets = [] }) {
   const members = useMemo(() => (project?.members || []).filter((m) => m.uid), [project]);
   const { memberTasks, toggleTask, updateTask, addTask } = useTeamTasks(members, projectId);
   const today = useMemo(() => formatTaskDate(), []);
-  const visibleMembers = useMemo(() => [...members], [members]);
+
+  const [dashOpen, setDashOpen] = useState(() => {
+    try { return localStorage.getItem(DASH_OPEN_KEY) !== '0'; } catch { return true; }
+  });
+  const toggleDash = () => {
+    const next = !dashOpen;
+    setDashOpen(next);
+    try { localStorage.setItem(DASH_OPEN_KEY, next ? '1' : '0'); } catch { /* 저장 실패는 무시 */ }
+  };
+
+  // 사람 선택 — '전체'면 가로 스크롤로 여러 명, 한 명을 고르면 그 사람만.
+  // 워크스페이스를 옮겨 고른 사람이 멤버에 없으면 전체로 본다.
+  const [picked, setPicked] = useState(ALL_MEMBERS);
+  const selectedUid = members.some((m) => m.uid === picked) ? picked : ALL_MEMBERS;
+  const single = selectedUid !== ALL_MEMBERS;
+  const visibleMembers = single ? members.filter((m) => m.uid === selectedUid) : members;
 
   return (
     <div className="tt-root">
-      <Dashboard memberTasks={memberTasks} members={members} today={today} />
-      <TaskAddBar members={members} onAdd={addTask} today={today} />
-      <div className="tt-columns">
+      <button className="tt-dash-toggle" onClick={toggleDash} aria-expanded={dashOpen}>
+        <span className="tt-dash-caret">{dashOpen ? '▾' : '▸'}</span> 태스크 대시보드
+        <span className="tt-dash-toggle-hint">{dashOpen ? '접기' : '펼치기'}</span>
+      </button>
+      {dashOpen && <Dashboard memberTasks={memberTasks} members={members} today={today} />}
+      <TaskAddBar members={members} onAdd={addTask} today={today} preferredUid={single ? selectedUid : null} />
+      {members.length > 0 && (
+        <div className="tt-people" role="group" aria-label="담당자 선택">
+          <button className={'tt-person' + (!single ? ' on' : '')} aria-pressed={!single} onClick={() => setPicked(ALL_MEMBERS)}>
+            전체 <span className="tt-person-cnt">{members.length}</span>
+          </button>
+          {members.map((m) => {
+            const open = (memberTasks[m.uid] || []).filter((t) => !t.done).length;
+            return (
+              <button
+                key={m.uid}
+                className={'tt-person' + (selectedUid === m.uid ? ' on' : '')}
+                aria-pressed={selectedUid === m.uid}
+                onClick={() => setPicked(m.uid)}
+                title={`${m.name} — 남은 태스크 ${open}건`}
+              >
+                {m.name} <span className="tt-person-cnt">{open}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div className={'tt-columns' + (single ? ' single' : '')}>
         {visibleMembers.length === 0 ? (
           <div className="tt-no-members">
             <div style={{ fontSize: 32, marginBottom: 12 }}>👥</div>

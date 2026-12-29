@@ -1,0 +1,12 @@
+{
+  "name": "relay-push",
+  "description": "Relay 폰 푸시 알림 발송 (Firebase Cloud Functions)",
+  "private": true,
+  "main": "index.js",
+  "scripts": { "test": "node --test" },
+  "engines": { "node": "22" },
+  "dependencies": {
+    "firebase-admin": "^13.10.0",
+    "firebase-functions": "^6.0.1"
+  }
+}

@@ -33,7 +33,7 @@ export function showDesktopNotification(title, { body, link } = {}) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return null;
   let n;
   try {
-    n = new Notification(title, { body: body || '', icon: '/icon-192.png', tag: link?.messageId || undefined });
+    n = new Notification(title, { body: body || '', icon: '/icon-192.png', tag: link?.messageId || link?.message?.id || undefined });
   } catch {
     return null; // 일부 브라우저는 SW 없이 생성 시 throw
   }

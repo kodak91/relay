@@ -6,8 +6,11 @@ import relaySymbol from '../../assets/relay-symbol.png';
 import ProfileModal from '../modals/ProfileModal';
 import NotifModal from '../modals/NotifModal';
 import { useNotifications } from '../../hooks/useNotifications';
+import { disablePush } from '../../lib/push';
 
-export default function Topbar({ project, projects, onSearchOpen, onHamburger }) {
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+
+export default function Topbar({ project, onSearchOpen, onHamburger, onPanelToggle, panelOpen }) {
   const { user, activeChannel } = useAppStore();
   const setUser = useAppStore((s) => s.setUser);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -25,6 +28,16 @@ export default function Topbar({ project, projects, onSearchOpen, onHamburger })
     if (!menuOpen) {
       setTimeout(() => document.addEventListener('click', () => setMenuOpen(false), { once: true }), 0);
     }
+  };
+
+  const logout = async () => {
+    // 이 기기로 이전 사용자의 알림이 계속 오지 않도록 등록부터 해제 (오프라인이면 기다리지 않는다)
+    await Promise.race([
+      disablePush(user?.uid).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
+    await signOut(auth);
+    setUser(null);
   };
 
   const open = (setter) => {
@@ -47,23 +60,29 @@ export default function Topbar({ project, projects, onSearchOpen, onHamburger })
 
         <div className="center">
           <div className="crumb">
-            <span>워크스페이스</span>
-            <span className="crumb-sep">/</span>
             <b>{aiActive ? 'Relay AI' : (project?.name || '—')}</b>
           </div>
           {!aiActive && project && <span className="status-pill">{project.status}</span>}
           {aiActive && (
             <span className="status-pill" style={{ background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent-line)' }}>AI 채널</span>
           )}
-          <div className="search" style={{ marginLeft: 'auto', cursor: 'pointer' }} onClick={onSearchOpen}>
-            <span>⌕</span>
-            <input placeholder="메시지·태스크 검색…" readOnly style={{ cursor: 'pointer' }} onFocus={onSearchOpen} />
-            <kbd>⌘K</kbd>
-          </div>
+          <button className="search-btn" onClick={onSearchOpen} title="메시지·태스크 검색" aria-label="검색">
+            <span className="search-btn-ico">⌕</span>
+            <kbd>{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
+          </button>
         </div>
 
         <div className="right">
           <button className="mob-search-btn" onClick={onSearchOpen} aria-label="검색">⌕</button>
+          {/* 태블릿 폭 전용 — 컨펌 대기·내 태스크 패널 열고 닫기 */}
+          <button
+            className={'panel-toggle-btn' + (panelOpen ? ' on' : '')}
+            onClick={onPanelToggle}
+            aria-expanded={!!panelOpen}
+            title="컨펌 대기 · 내 태스크"
+          >
+            <span aria-hidden="true">☑</span> 업무
+          </button>
           <div className="user-menu-wrap">
             <button className="avatar-me" style={{ background: user?.photoURL ? 'transparent' : 'oklch(0.45 0.20 270)', position: 'relative', overflow: user?.photoURL ? 'hidden' : 'visible', padding: 0 }} onClick={openMenu}>
               {user?.photoURL ? (
@@ -95,7 +114,7 @@ export default function Topbar({ project, projects, onSearchOpen, onHamburger })
                   </button>
                 </div>
                 <div className="user-menu-foot">
-                  <button onClick={async () => { await signOut(auth); setUser(null); }}>로그아웃 →</button>
+                  <button onClick={logout}>로그아웃 →</button>
                 </div>
               </div>
             )}

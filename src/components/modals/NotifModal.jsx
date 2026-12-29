@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import useAppStore from '../../store/appStore';
-import { useNotifications } from '../../hooks/useNotifications';
+import { useNotifications, pushNotif } from '../../hooks/useNotifications';
 import { navigateToMessage } from '../../lib/messageNav';
+import { enablePush, disablePush, isPushEnabled, isPushSupported, isIOS } from '../../lib/push';
 
 // 알림 카테고리 토글 정의
 const CATEGORY_TOGGLES = [
@@ -30,6 +31,32 @@ export default function NotifModal({ onClose }) {
     typeof Notification !== 'undefined' ? Notification.permission : 'denied'
   );
   const [requesting, setRequesting] = useState(false);
+  const [pushOn, setPushOn] = useState(() => isPushEnabled(user?.uid));
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState('');
+  const pushSupported = isPushSupported();
+
+  const togglePush = async () => {
+    setPushBusy(true);
+    setPushMsg('');
+    try {
+      if (pushOn) await disablePush(user.uid);
+      else await enablePush(user.uid);
+      setPushOn(!pushOn);
+    } catch (e) {
+      setPushMsg(e.message === 'permission-denied'
+        ? '알림이 차단되어 있습니다. 브라우저의 사이트 설정에서 알림을 허용한 뒤 다시 눌러주세요.'
+        : `설정하지 못했습니다: ${e.message}`);
+    } finally {
+      setPerm(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
+      setPushBusy(false);
+    }
+  };
+
+  const sendTest = async () => {
+    await pushNotif(user.uid, { title: '폰 알림 테스트', body: '이 알림이 폰에 보이면 정상입니다.', fromName: 'Relay' });
+    setPushMsg('테스트 알림을 보냈습니다. 몇 초 안에 도착합니다.');
+  };
 
   const handleToggle = async () => {
     if (perm === 'granted') { alert('브라우저 설정에서 이 사이트의 알림 권한을 차단하실 수 있습니다.'); return; }
@@ -110,8 +137,30 @@ export default function NotifModal({ onClose }) {
             <>
               <div className="notif-row">
                 <div>
+                  <div className="notif-row-label">📱 폰 알림</div>
+                  <div className="notif-row-sub">
+                    {pushSupported
+                      ? '알림 받을 폰에서 켜주세요. 앱을 닫아도 옵니다.'
+                      : isIOS()
+                        ? '아이폰·아이패드는 Safari 공유 버튼 → "홈 화면에 추가" 후, 그 아이콘으로 열어서 켜주세요.'
+                        : '이 브라우저는 푸시 알림을 지원하지 않습니다. Chrome으로 열어주세요.'}
+                  </div>
+                </div>
+                <button className={'notif-toggle' + (pushOn ? ' on' : '')} onClick={togglePush} disabled={!pushSupported || pushBusy}>
+                  {pushBusy ? '설정 중…' : pushOn ? '켜짐 ✓' : '허용하기'}
+                </button>
+              </div>
+              {(pushOn || pushMsg) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--ink-3)' }}>
+                  {pushOn && <button className="btn minor sm" style={{ flexShrink: 0 }} onClick={sendTest}>테스트 알림</button>}
+                  <span role="status">{pushMsg}</span>
+                </div>
+              )}
+
+              <div className="notif-row">
+                <div>
                   <div className="notif-row-label">브라우저 알림</div>
-                  <div className="notif-row-sub">앱이 꺼져 있어도 데스크탑 알림</div>
+                  <div className="notif-row-sub">Relay 창이 열려 있을 때 데스크탑 알림</div>
                 </div>
                 <button className={'notif-toggle' + (permOn ? ' on' : '')} onClick={handleToggle} disabled={requesting}>
                   {permLabel}

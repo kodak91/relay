@@ -801,7 +801,7 @@ ${fileLines || '(없음)'}`;
           <span className="chat-ws-name" style={{ fontWeight: 800, fontSize: 15 }}>{activeProjectData?.name || activeProject}</span>
           {/* Desktop: 팀장 + 멤버관리 */}
           <span className="chat-lead-info">
-            {activeProjectData?.leadName && <span>팀장 {activeProjectData.leadName} · </span>}
+            {activeProjectData?.leadName && <span className="chat-lead-name">팀장 {activeProjectData.leadName} · </span>}
             <button className="member-mgmt-btn" onClick={() => setShowMemberModal(true)}>
               멤버관리
             </button>
@@ -819,8 +819,8 @@ ${fileLines || '(없음)'}`;
             { id: 'tickets', icon: '🎫', label: '워크트리', count: tickets.length || null },
             { id: 'tasks', icon: '📋', label: '태스크' },
           ].map((tab) => (
-            <button key={tab.id} className={'chat-tab' + (chatTab === tab.id ? ' on' : '')} onClick={() => setChatTab(tab.id)}>
-              <span className="ico">{tab.icon}</span> {tab.label}
+            <button key={tab.id} className={'chat-tab' + (chatTab === tab.id ? ' on' : '')} onClick={() => setChatTab(tab.id)} title={tab.label} aria-label={tab.label}>
+              <span className="ico">{tab.icon}</span> <span className="chat-tab-lbl">{tab.label}</span>
               {tab.count != null && <span className="mono cnt">{tab.count}</span>}
             </button>
           ))}
@@ -841,7 +841,7 @@ ${fileLines || '(없음)'}`;
                 className={'announce-toggle' + (showAnnouncements ? ' on' : '')}
                 onClick={() => setShowAnnouncements((v) => !v)}
               >
-                📢 공지 {visibleAnnounces.length > 0 && <span className="cnt">{visibleAnnounces.length}</span>}
+                📢 <span className="announce-lbl">공지</span> {visibleAnnounces.length > 0 && <span className="cnt">{visibleAnnounces.length}</span>}
               </button>
               {showAnnouncements && (
                 <div className="announce-panel">

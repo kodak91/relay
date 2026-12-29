@@ -14,6 +14,8 @@ import AideView from './features/aide/AideView';
 import GlobalSearch from './components/search/GlobalSearch';
 import { useProjects } from './hooks/useProjects';
 import { navigateToMessage } from './lib/messageNav';
+import { readPanelWidth } from './lib/panelWidth';
+import { refreshPush } from './lib/push';
 
 function ProtectedApp() {
   const activeChannel = useAppStore((s) => s.activeChannel);
@@ -28,6 +30,7 @@ function ProtectedApp() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [initialPanelWidth] = useState(readPanelWidth); // 이후 조절은 PanelResizer 가 CSS 변수를 직접 바꾼다
 
   const currentProject = projects.find((p) => p.id === activeProject);
 
@@ -66,6 +69,24 @@ function ProtectedApp() {
 
   useEffect(() => { setMobileDrawerOpen(false); }, [activeProject, activeChannel]);
 
+  // 폰 푸시 — 토큰 갱신 + 알림을 눌러 들어왔을 때 해당 메시지로 이동
+  // (앱이 꺼져 있었으면 URL 파라미터로, 열려 있었으면 서비스워커 메시지로 온다)
+  const uid = user?.uid;
+  useEffect(() => {
+    if (!uid) return;
+    refreshPush(uid);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('project') && params.get('message')) {
+      window.history.replaceState(null, '', '/app');
+      navigateToMessage(params.get('project'), params.get('message'));
+    }
+    const onMessage = (e) => {
+      if (e.data?.type === 'relay-open-message') navigateToMessage(e.data.projectId, e.data.messageId);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, [uid]);
+
   // 하단 탭바 = 워크스페이스 내 콘텐츠 이동(단일 소스). 보조 섹션은 드로어로.
   const mobileActiveTab = mobilePanelOpen ? 'work'
     : activeChannel === 'ai' ? 'ai'
@@ -96,8 +117,14 @@ function ProtectedApp() {
   if (!user) return <Navigate to="/login" replace />;
 
   return (
-    <div className="app">
-      <Topbar project={currentProject} onSearchOpen={() => setSearchOpen(true)} onHamburger={() => setMobileDrawerOpen(true)} />
+    <div className="app" style={{ '--right-w': `${initialPanelWidth}px` }}>
+      <Topbar
+        project={currentProject}
+        onSearchOpen={() => setSearchOpen(true)}
+        onHamburger={() => setMobileDrawerOpen(true)}
+        onPanelToggle={() => setMobilePanelOpen((v) => !v)}
+        panelOpen={mobilePanelOpen}
+      />
       <div className="body">
         <LeftSidebar mobileOpen={mobileDrawerOpen} onMobileClose={() => setMobileDrawerOpen(false)} onMobileNav={handleMobileTab} />
         {mobileDrawerOpen && (
@@ -112,7 +139,8 @@ function ProtectedApp() {
         ) : (
           <ChatMain msgRefs={msgRefs} onJumpToMessage={jumpToMessage} />
         )}
-        <RightSidebar onJumpToMessage={jumpToMessage} mobilePanel={mobilePanelOpen} onMobilePanelClose={() => setMobilePanelOpen(false)} />
+        {mobilePanelOpen && <div className="panel-scrim" onClick={() => setMobilePanelOpen(false)} />}
+        <RightSidebar onJumpToMessage={(m) => { setMobilePanelOpen(false); jumpToMessage(m); }} mobilePanel={mobilePanelOpen} onMobilePanelClose={() => setMobilePanelOpen(false)} />
       </div>
       <MobileTabBar activeTab={mobileActiveTab} onTab={handleMobileTab} />
       <GlobalSearch
