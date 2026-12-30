@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 
@@ -20,6 +20,16 @@ const PRIORITY_INFO = {
   '보통': { color: 'oklch(0.52 0.08 260)', bg: 'oklch(0.96 0.02 260)' },
   '낮음': { color: 'var(--ink-3)',          bg: 'var(--surface-2)' },
 };
+
+// from 지점 아래에 있던 내용이 to 지점에 오도록 확대/축소 (from === to 면 제자리 줌)
+function zoomAround(view, from, to, nextZoom) {
+  const zoom = Math.min(2.5, Math.max(0.3, nextZoom));
+  return {
+    x: to.x - ((from.x - view.x) / view.zoom) * zoom,
+    y: to.y - ((from.y - view.y) / view.zoom) * zoom,
+    zoom,
+  };
+}
 
 function treeLayout(tickets) {
   const children = {};
@@ -86,7 +96,7 @@ function Edges({ tickets, positions }) {
 }
 
 // ── Ticket Node ────────────────────────────────────────────────────────────
-function TicketNode({ ticket, pos, selected, onSelect, onDragStart, onCopy, copied, connectFrom, onStartConnect, onConnect }) {
+function TicketNode({ ticket, pos, selected, onCopy, copied, connectFrom, onStartConnect }) {
   const [hovered, setHovered] = useState(false);
   const statusInfo = STATUS_INFO[ticket.status] || STATUS_INFO['열림'];
   const priorityInfo = PRIORITY_INFO[ticket.priority || '보통'] || PRIORITY_INFO['보통'];
@@ -100,17 +110,7 @@ function TicketNode({ ticket, pos, selected, onSelect, onDragStart, onCopy, copi
       style={{ left: pos.x, top: pos.y, width: NODE_W, ...(isDone && !selected ? { opacity: 0.55, filter: 'grayscale(0.7)' } : {}) }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      onMouseDown={(e) => {
-        if (e.button !== 0) return;
-        if (inConnectMode && !isConnectSource) {
-          e.stopPropagation();
-          onConnect(ticket.id);
-          return;
-        }
-        e.stopPropagation();
-        onSelect(ticket.id);
-        onDragStart(e, ticket.id);
-      }}
+      data-ticket-id={ticket.id}
     >
       <div className="tk-node-hd">
         <span className="tk-code">{ticket.ticketCode}</span>
@@ -119,7 +119,6 @@ function TicketNode({ ticket, pos, selected, onSelect, onDragStart, onCopy, copi
         </span>
         <button
           className={'tk-copy-btn' + (copied === ticket.ticketCode ? ' copied' : '')}
-          onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); onCopy(ticket.ticketCode); }}
           title="코드 복사"
         >
@@ -135,7 +134,6 @@ function TicketNode({ ticket, pos, selected, onSelect, onDragStart, onCopy, copi
           <button
             className="tk-link-btn"
             title="상위 티켓 연결"
-            onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); onStartConnect(ticket.id); }}
           >🔗</button>
         )}
@@ -467,21 +465,22 @@ function CreateModal({ tickets, members, project, user, onClose, onCreate }) {
 export default function TicketTab({ projectId, project, tickets, createTicket, updateTicket, deleteTicket, user }) {
   const members = project?.members || [];
   const [positions, setPositions] = useState({});
-  const [drag, setDrag] = useState(null);
-  const [panStart, setPanStart] = useState(null);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
+  const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
+  const [panning, setPanning] = useState(false);
   const [selected, setSelected] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
   const [copied, setCopied] = useState(null);
   const [connectFrom, setConnectFrom] = useState(null);
   const canvasRef = useRef(null);
   const contentRef = useRef(null);
-  const livePan = useRef(pan);
+  const liveView = useRef(view);
+  const pointers = useRef(new Map()); // 화면에 닿아 있는 손가락/마우스 — pointerId → { x, y }
+  const gesture = useRef(null);       // 진행 중인 동작 — { type: 'node' | 'pan' | 'pinch', ... }
 
   // 팬/줌 중에는 setState 없이 transform 을 직접 갱신 → 리렌더 제거 (딜레이 해소)
-  const applyTransform = (px, py, z) => {
-    if (contentRef.current) contentRef.current.style.transform = `translate(${px}px, ${py}px) scale(${z})`;
+  const applyView = (v) => {
+    liveView.current = v;
+    if (contentRef.current) contentRef.current.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.zoom})`;
   };
 
   // Initialize node positions (from Firestore x/y, or tree layout for new)
@@ -508,88 +507,118 @@ export default function TicketTab({ projectId, project, tickets, createTicket, u
     });
   }, [tickets.length]); // eslint-disable-line
 
-  // Global drag handler
-  useEffect(() => {
-    if (!drag) return;
-    const onMove = (e) => {
-      setPositions((prev) => ({
-        ...prev,
-        [drag.ticketId]: {
-          x: drag.origX + (e.clientX - drag.startX) / zoom,
-          y: drag.origY + (e.clientY - drag.startY) / zoom,
-        },
-      }));
-    };
-    const onUp = (e) => {
-      const newPos = {
-        x: drag.origX + (e.clientX - drag.startX) / zoom,
-        y: drag.origY + (e.clientY - drag.startY) / zoom,
-      };
-      updateTicket(drag.ticketId, newPos);
-      setDrag(null);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-  }, [drag]); // eslint-disable-line
-
-  // Global pan handler — transform 직접 갱신(리렌더 없음), 종료 시 1회 커밋
-  useEffect(() => {
-    if (!panStart) return;
-    const onMove = (e) => {
-      const nx = panStart.panX + e.clientX - panStart.x;
-      const ny = panStart.panY + e.clientY - panStart.y;
-      livePan.current = { x: nx, y: ny };
-      applyTransform(nx, ny, zoom);
-    };
-    const onUp = () => { setPan(livePan.current); setPanStart(null); };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-  }, [panStart, zoom]);
-
-  // Ctrl/⌘ + 휠 → 커서 기준 확대/축소 (native 리스너로 passive:false 지정)
+  // 휠 = 화면 이동, Ctrl/⌘ + 휠(트랙패드 핀치 포함) = 커서 기준 확대/축소
+  // (preventDefault 가 필요해 native 리스너로 passive:false 지정)
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
     const onWheel = (e) => {
-      if (!(e.ctrlKey || e.metaKey)) return; // 일반 스크롤은 그대로
       e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-      const newZoom = Math.min(2.5, Math.max(0.3, zoom * factor));
-      // 커서 아래 월드 좌표가 고정되도록 pan 보정
-      const wx = (mx - pan.x) / zoom;
-      const wy = (my - pan.y) / zoom;
-      const npx = mx - wx * newZoom;
-      const npy = my - wy * newZoom;
-      livePan.current = { x: npx, y: npy };
-      setZoom(newZoom);
-      setPan({ x: npx, y: npy });
+      const v = liveView.current;
+      if (e.ctrlKey || e.metaKey) {
+        const rect = el.getBoundingClientRect();
+        const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        applyView(zoomAround(v, at, at, v.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+      } else {
+        const unit = e.deltaMode === 1 ? 16 : 1; // Firefox 는 줄 단위로 준다
+        applyView({ ...v, x: v.x - e.deltaX * unit, y: v.y - e.deltaY * unit });
+      }
+      setView(liveView.current);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [pan, zoom]);
+  }, []);
 
-  const handleDragStart = useCallback((e, ticketId) => {
-    const pos = positions[ticketId] || { x: 0, y: 0 };
-    setDrag({ ticketId, startX: e.clientX, startY: e.clientY, origX: pos.x, origY: pos.y });
-  }, [positions]);
+  const startPan = (point) => {
+    gesture.current = { type: 'pan', start: point, view: liveView.current, moved: false };
+    setPanning(true);
+  };
 
-  const handleCanvasDown = (e) => {
-    if (e.target === canvasRef.current || e.currentTarget === e.target) {
-      if (connectFrom) { setConnectFrom(null); return; }
-      livePan.current = { x: pan.x, y: pan.y };
-      setPanStart({ x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y });
-      setSelected(null);
+  const cancelNodeDrag = () => {
+    const g = gesture.current;
+    if (g?.type === 'node' && g.moved) setPositions((prev) => ({ ...prev, [g.id]: g.orig }));
+  };
+
+  // 두 손가락의 중점(캔버스 기준)과 간격
+  const readPinch = () => {
+    const [a, b] = [...pointers.current.values()];
+    const rect = canvasRef.current.getBoundingClientRect();
+    return {
+      mid: { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top },
+      dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    };
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return; // 복사·연결 버튼은 클릭으로 처리
+    const isMouse = e.pointerType === 'mouse';
+    const id = e.target.closest('[data-ticket-id]')?.dataset.ticketId;
+
+    if (connectFrom && id !== connectFrom) {
+      if (id) handleConnect(id); else setConnectFrom(null);
+      return;
+    }
+
+    const point = { x: e.clientX, y: e.clientY };
+    pointers.current.set(e.pointerId, point);
+    e.currentTarget.setPointerCapture(e.pointerId); // 캔버스 밖으로 나가도 계속 따라오게
+
+    if (pointers.current.size === 2) {
+      cancelNodeDrag(); // 첫 손가락이 티켓 위였어도 확대/축소로 본다
+      gesture.current = { type: 'pinch', ...readPinch(), view: liveView.current };
+    } else if (pointers.current.size === 1) {
+      if (id) {
+        const orig = positions[id] || { x: 60, y: 60 };
+        gesture.current = { type: 'node', id, start: point, orig, pos: orig, moved: false };
+      } else {
+        startPan(point);
+      }
+      // 터치는 손을 뗄 때 선택한다 — 닿자마자 상세 패널이 열리면 끄는 도중 화면이 밀린다
+      if (isMouse) setSelected(id || null);
+    }
+  };
+
+  const handlePointerMove = (e) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    if (!g) return;
+
+    if (g.type === 'pinch') {
+      const { mid, dist } = readPinch();
+      applyView(zoomAround(g.view, g.mid, mid, g.view.zoom * dist / g.dist));
+      return;
+    }
+    const dx = e.clientX - g.start.x;
+    const dy = e.clientY - g.start.y;
+    if (!g.moved && Math.hypot(dx, dy) < 4) return; // 손떨림은 탭으로 본다
+    g.moved = true;
+    if (g.type === 'pan') {
+      applyView({ ...g.view, x: g.view.x + dx, y: g.view.y + dy });
+    } else {
+      const { zoom } = liveView.current;
+      g.pos = { x: g.orig.x + dx / zoom, y: g.orig.y + dy / zoom };
+      setPositions((prev) => ({ ...prev, [g.id]: g.pos }));
+    }
+  };
+
+  const handlePointerEnd = (e) => {
+    if (!pointers.current.delete(e.pointerId)) return;
+    const g = gesture.current;
+    const cancelled = e.type === 'pointercancel';
+    gesture.current = null;
+    setPanning(false);
+    setView(liveView.current);
+
+    if (g?.type === 'pinch') {
+      const [rest] = pointers.current.values();
+      if (rest) startPan(rest); // 한 손가락이 남으면 이어서 이동
+    } else if (cancelled) {
+      gesture.current = g; cancelNodeDrag(); gesture.current = null;
+    } else if (g?.type === 'node' && g.moved) {
+      updateTicket(g.id, g.pos);
+    } else if (g && !g.moved && e.pointerType !== 'mouse') {
+      setSelected(g.type === 'node' ? g.id : null);
     }
   };
 
@@ -600,11 +629,10 @@ export default function TicketTab({ projectId, project, tickets, createTicket, u
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const handleConnect = useCallback((targetTicketId) => {
-    if (!connectFrom || connectFrom === targetTicketId) { setConnectFrom(null); return; }
+  const handleConnect = (targetTicketId) => {
     updateTicket(connectFrom, { parentId: targetTicketId });
     setConnectFrom(null);
-  }, [connectFrom, updateTicket]);
+  };
 
   const copyCode = async (code) => {
     try { await navigator.clipboard.writeText(code); } catch { }
@@ -620,8 +648,8 @@ export default function TicketTab({ projectId, project, tickets, createTicket, u
     const rect = canvasRef.current?.getBoundingClientRect();
     const cx = rect ? rect.width / 2 : 300;
     const cy = rect ? rect.height / 2 : 200;
-    const x = (cx - pan.x) / zoom - NODE_W / 2;
-    const y = (cy - pan.y) / zoom - NODE_H / 2;
+    const x = (cx - view.x) / view.zoom - NODE_W / 2;
+    const y = (cy - view.y) / view.zoom - NODE_H / 2;
     await createTicket({
       ...data,
       ticketCode,
@@ -651,10 +679,13 @@ export default function TicketTab({ projectId, project, tickets, createTicket, u
       <div className="tk-body">
         <div
           ref={canvasRef}
-          className={'tk-canvas' + (panStart ? ' panning' : '')}
-          onMouseDown={handleCanvasDown}
+          className={'tk-canvas' + (panning ? ' panning' : '')}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
         >
-          <div ref={contentRef} style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0', position: 'relative', width: 0, height: 0 }}>
+          <div ref={contentRef} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, transformOrigin: '0 0', position: 'relative', width: 0, height: 0 }}>
             <Edges tickets={tickets} positions={positions} />
             {tickets.map((t) => (
               <TicketNode
@@ -662,13 +693,10 @@ export default function TicketTab({ projectId, project, tickets, createTicket, u
                 ticket={t}
                 pos={positions[t.id] || { x: 60, y: 60 }}
                 selected={selected === t.id}
-                onSelect={setSelected}
-                onDragStart={handleDragStart}
                 onCopy={copyCode}
                 copied={copied}
                 connectFrom={connectFrom}
                 onStartConnect={(id) => { setConnectFrom(id); setSelected(id); }}
-                onConnect={handleConnect}
               />
             ))}
           </div>

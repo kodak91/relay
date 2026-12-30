@@ -30,6 +30,7 @@ function ProtectedApp() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [headSlot, setHeadSlot] = useState(null); // 상단바 안의 빈 자리 — ChatMain 이 탭·멤버·공지를 채운다
   const [initialPanelWidth] = useState(readPanelWidth); // 이후 조절은 PanelResizer 가 CSS 변수를 직접 바꾼다
 
   const currentProject = projects.find((p) => p.id === activeProject);
@@ -124,6 +125,7 @@ function ProtectedApp() {
         onHamburger={() => setMobileDrawerOpen(true)}
         onPanelToggle={() => setMobilePanelOpen((v) => !v)}
         panelOpen={mobilePanelOpen}
+        headSlotRef={setHeadSlot}
       />
       <div className="body">
         <LeftSidebar mobileOpen={mobileDrawerOpen} onMobileClose={() => setMobileDrawerOpen(false)} onMobileNav={handleMobileTab} />
@@ -137,7 +139,7 @@ function ProtectedApp() {
         ) : activeChannel === 'aide' ? (
           <AideView />
         ) : (
-          <ChatMain msgRefs={msgRefs} onJumpToMessage={jumpToMessage} />
+          <ChatMain headSlot={headSlot} msgRefs={msgRefs} onJumpToMessage={jumpToMessage} />
         )}
         {mobilePanelOpen && <div className="panel-scrim" onClick={() => setMobilePanelOpen(false)} />}
         <RightSidebar onJumpToMessage={(m) => { setMobilePanelOpen(false); jumpToMessage(m); }} mobilePanel={mobilePanelOpen} onMobilePanelClose={() => setMobilePanelOpen(false)} />

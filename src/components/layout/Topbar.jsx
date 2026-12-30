@@ -10,7 +10,7 @@ import { disablePush } from '../../lib/push';
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
 
-export default function Topbar({ project, onSearchOpen, onHamburger, onPanelToggle, panelOpen }) {
+export default function Topbar({ project, onSearchOpen, onHamburger, onPanelToggle, panelOpen, headSlotRef }) {
   const { user, activeChannel } = useAppStore();
   const setUser = useAppStore((s) => s.setUser);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -55,17 +55,15 @@ export default function Topbar({ project, onSearchOpen, onHamburger, onPanelTogg
             Relay
           </span>
         </div>
-        {/* 모바일: 현재 워크스페이스/채널 컨텍스트 표시 */}
-        <div className="topbar-mob-ctx">{aiActive ? 'Relay AI' : (project?.name || '채팅')}</div>
-
         <div className="center">
           <div className="crumb">
-            <b>{aiActive ? 'Relay AI' : (project?.name || '—')}</b>
+            <b>{aiActive ? 'Relay AI' : (project?.name || '채팅')}</b>
           </div>
           {!aiActive && project && <span className="status-pill">{project.status}</span>}
           {aiActive && (
             <span className="status-pill" style={{ background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--accent-line)' }}>AI 채널</span>
           )}
+          <div className="head-slot" ref={headSlotRef} />
           <button className="search-btn" onClick={onSearchOpen} title="메시지·태스크 검색" aria-label="검색">
             <span className="search-btn-ico">⌕</span>
             <kbd>{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
@@ -73,7 +71,6 @@ export default function Topbar({ project, onSearchOpen, onHamburger, onPanelTogg
         </div>
 
         <div className="right">
-          <button className="mob-search-btn" onClick={onSearchOpen} aria-label="검색">⌕</button>
           {/* 태블릿 폭 전용 — 컨펌 대기·내 태스크 패널 열고 닫기 */}
           <button
             className={'panel-toggle-btn' + (panelOpen ? ' on' : '')}

@@ -1,4 +1,5 @@
 import { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import useAppStore from '../../store/appStore';
 import { useMessages } from '../../hooks/useMessages';
@@ -45,7 +46,7 @@ function formatDividerLabel(dateStr) {
   return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${days[d.getDay()]})`;
 }
 
-export default function ChatMain({ msgRefs, onJumpToMessage }) {
+export default function ChatMain({ headSlot, msgRefs, onJumpToMessage }) {
   const activeProject = useAppStore((s) => s.activeProject);
   const chatTab = useAppStore((s) => s.chatTab);
   const setChatTab = useAppStore((s) => s.setChatTab);
@@ -796,21 +797,14 @@ ${fileLines || '(없음)'}`;
         </div>
       )}
 
-      <div className="chat-head">
-        <div className="chat-title">
-          <span className="chat-ws-name" style={{ fontWeight: 800, fontSize: 15 }}>{activeProjectData?.name || activeProject}</span>
-          {/* Desktop: 팀장 + 멤버관리 */}
-          <span className="chat-lead-info">
-            {activeProjectData?.leadName && <span className="chat-lead-name">팀장 {activeProjectData.leadName} · </span>}
-            <button className="member-mgmt-btn" onClick={() => setShowMemberModal(true)}>
-              멤버관리
-            </button>
-          </span>
-          {/* Mobile: compact 멤버 button */}
-          <button className="chat-member-btn-mob" onClick={() => setShowMemberModal(true)}>
-            멤버
+      {/* 멤버·탭·공지는 상단바 한 줄에 합쳐서 보여준다 */}
+      {headSlot && createPortal(<>
+        {activeProjectData && (
+          <button className="head-member-btn" onClick={() => setShowMemberModal(true)} title="멤버 관리" aria-label="멤버 관리">
+            <span aria-hidden="true">👥</span>
+            <span className="head-lbl">{activeProjectData.leadName ? `팀장 ${activeProjectData.leadName} · ` : ''}멤버관리</span>
           </button>
-        </div>
+        )}
         <div className="chat-tabs">
           {[
             { id: 'chat', icon: '💬', label: '채팅' },
@@ -820,7 +814,7 @@ ${fileLines || '(없음)'}`;
             { id: 'tasks', icon: '📋', label: '태스크' },
           ].map((tab) => (
             <button key={tab.id} className={'chat-tab' + (chatTab === tab.id ? ' on' : '')} onClick={() => setChatTab(tab.id)} title={tab.label} aria-label={tab.label}>
-              <span className="ico">{tab.icon}</span> <span className="chat-tab-lbl">{tab.label}</span>
+              <span className="ico">{tab.icon}</span> <span className="head-lbl">{tab.label}</span>
               {tab.count != null && <span className="mono cnt">{tab.count}</span>}
             </button>
           ))}
@@ -836,12 +830,12 @@ ${fileLines || '(없음)'}`;
             });
           };
           return (
-            <div style={{ position: 'relative', marginLeft: 'auto', flexShrink: 0, zIndex: 200 }}>
+            <div className="announce-wrap">
               <button
                 className={'announce-toggle' + (showAnnouncements ? ' on' : '')}
                 onClick={() => setShowAnnouncements((v) => !v)}
               >
-                📢 <span className="announce-lbl">공지</span> {visibleAnnounces.length > 0 && <span className="cnt">{visibleAnnounces.length}</span>}
+                📢 <span className="head-lbl">공지</span> {visibleAnnounces.length > 0 && <span className="cnt">{visibleAnnounces.length}</span>}
               </button>
               {showAnnouncements && (
                 <div className="announce-panel">
@@ -868,7 +862,7 @@ ${fileLines || '(없음)'}`;
             </div>
           );
         })()}
-      </div>
+      </>, headSlot)}
 
       {slackError && (
         <div style={{

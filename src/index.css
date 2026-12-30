@@ -162,14 +162,14 @@ p { margin: 0; }
 /* ── Topbar ───────────────────────────────────────────────────────────── */
 .topbar {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) var(--right-col);
+  grid-template-columns: 240px minmax(0, 1fr) auto;
   align-items: center;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   backdrop-filter: blur(20px) saturate(140%);
   height: 56px;
   position: relative;
-  z-index: 4; /* 채팅 헤더(3)보다 위 — 프로필 메뉴가 가리지 않게 */
+  z-index: 100; /* 본문의 떠 있는 요소(날짜 표시 등)가 공지 목록·프로필 메뉴를 가리지 않게 */
 }
 .topbar .brand {
   display: flex; align-items: center; gap: 8px;
@@ -182,6 +182,30 @@ p { margin: 0; }
 .topbar .center {
   display: flex; align-items: center; gap: 14px;
   padding: 0 22px; height: 100%; min-width: 0;
+  container: topbar-center / inline-size; /* 창 폭이 아니라 이 칸의 폭 기준으로 글자를 숨긴다 */
+}
+/* ChatMain 이 채우는 자리: 멤버 · 탭 · 공지 */
+.head-slot { display: flex; align-items: center; gap: 10px; flex: 1 0 auto; }
+.head-slot:empty { flex: 1; }
+.head-slot .chat-tabs { margin-left: auto; }
+.head-member-btn {
+  display: flex; align-items: center; gap: 5px; flex-shrink: 0; height: 32px; padding: 0 8px;
+  border: 0; border-radius: var(--r-2); background: transparent;
+  font-size: 12px; color: var(--ink-3); white-space: nowrap;
+}
+.head-member-btn:hover { background: var(--hover); color: var(--ink); }
+.announce-wrap { position: relative; flex-shrink: 0; }
+/* 좁아지면 탭·멤버·공지는 아이콘만 (이름은 툴팁/스크린리더로 유지) */
+@container topbar-center (max-width: 980px) {
+  .head-lbl { display: none; }
+  .head-slot .chat-tab { padding: 6px 10px; }
+  .head-slot .chat-tab .ico, .head-member-btn { font-size: 17px; line-height: 1; }
+}
+@container topbar-center (max-width: 680px) {
+  .status-pill, .search-btn kbd, .head-slot .chat-tab .cnt { display: none; }
+  .head-slot { gap: 4px; }
+  .head-slot .chat-tab { padding: 6px; }
+  .head-slot .announce-toggle { padding: 5px 8px; }
 }
 .crumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-3); min-width: 0; }
 .crumb b { color: var(--ink); font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -442,18 +466,12 @@ p { margin: 0; }
   background: var(--surface);
   backdrop-filter: blur(10px);
   position: relative; z-index: 3;
-  container: chat-head / inline-size; /* 창 폭이 아니라 헤더 폭 기준으로 탭 라벨을 숨긴다 */
 }
-.chat-title { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
-.chat-ws-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.chat-lead-info { font-size: 11px; color: var(--ink-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-member-btn-mob { display: none; border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--r-2); padding: 3px 8px; font-size: 11px; color: var(--ink-3); cursor: pointer; flex-shrink: 0; }
 .pf-lg {
   width: 36px; height: 36px; border-radius: var(--r-3);
   display: flex; align-items: center; justify-content: center;
   font-size: 13px; font-weight: 800; color: #fff; flex-shrink: 0;
 }
-.chat-title h2 { font-size: 15px; font-weight: 700; }
 .chat-tabs { display: flex; gap: 2px; flex-shrink: 0; }
 .chat-tab {
   display: flex; align-items: center; gap: 6px;
@@ -466,12 +484,6 @@ p { margin: 0; }
 .chat-tab:hover { background: var(--hover); color: var(--ink); }
 .chat-tab.on { background: var(--accent-soft); color: var(--accent); }
 .chat-tab .cnt { font-family: var(--font-mono); font-size: 11px; opacity: 0.7; }
-/* 헤더가 좁으면 탭은 아이콘만 (이름은 툴팁/스크린리더로 유지) */
-@container chat-head (max-width: 700px) {
-  .chat-tab-lbl, .chat-lead-name, .announce-lbl { display: none; }
-  .chat-tab { padding: 6px 10px; }
-  .chat-tab .ico { font-size: 17px; line-height: 1; }
-}
 .member-stack { display: flex; flex-direction: row-reverse; }
 .av {
   width: 36px; height: 36px; border-radius: 50%;
@@ -637,9 +649,11 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
 .thread-item-actions button.danger { color: var(--rose); }
 .thread-reply { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .thread-reply input {
-  flex: 1; border: 1px solid var(--border); border-radius: var(--r-2);
+  flex: 1; min-width: 0; /* 기본 최소폭 때문에 좁은 화면에서 전송 버튼이 밀려나던 문제 */
+  border: 1px solid var(--border); border-radius: var(--r-2);
   padding: 6px 10px; background: var(--surface); font-size: 13px; outline: none;
 }
+.thread-reply .btn { flex-shrink: 0; white-space: nowrap; }
 .thread-reply input:focus { border-color: var(--accent-line); }
 .thread-new { font-size: 9px; font-family: var(--font-mono); background: var(--rose); color: #fff; padding: 1px 5px; border-radius: 999px; }
 
@@ -1459,12 +1473,6 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
   position: fixed; inset: 0; background: rgba(0,0,0,0.3);
   display: grid; place-items: center; z-index: 400;
 }
-.member-mgmt-btn {
-  border: 0; background: transparent; padding: 0;
-  font-size: 11px; color: var(--ink-mute); font-family: inherit;
-  text-decoration: underline; cursor: pointer;
-}
-.member-mgmt-btn:hover { color: var(--ink-2); }
 .member-modal {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--r-4); width: 400px; max-height: 80vh;
@@ -2705,6 +2713,8 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
   cursor: grab; background: var(--surface-2, var(--surface));
   background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
   background-size: 24px 24px;
+  touch-action: none; /* 터치로 끌기·두 손가락 확대를 직접 처리 */
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 .tk-canvas.panning { cursor: grabbing; }
 
@@ -3387,25 +3397,25 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
   .topbar {
     display: flex; align-items: center;
     height: calc(48px + env(safe-area-inset-top, 0px));
-    padding: env(safe-area-inset-top, 0px) 6px 0; gap: 4px;
+    padding: env(safe-area-inset-top, 0px) 6px 0; gap: 4px; min-width: 0;
   }
-  .topbar .center { display: none; }
-  .topbar .brand { display: none; }                   /* 내부 화면: 로고 대신 컨텍스트 노출 */
-  .topbar-mob-ctx {
-    display: block; flex: 1; min-width: 0; padding-left: 4px;
-    font-size: 16px; font-weight: 800; color: var(--ink);
-    letter-spacing: -0.01em;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  .topbar .brand { display: none; }                   /* 내부 화면: 로고 대신 프로젝트명 노출 */
+  .topbar .center { flex: 1; gap: 2px; padding: 0 0 0 4px; container-type: normal; }
+  .topbar .crumb { flex: 1; }
+  .topbar .crumb b { font-size: 16px; font-weight: 800; letter-spacing: -0.01em; }
+  .topbar .status-pill, .topbar .head-lbl, .search-btn kbd { display: none; }
+  .topbar .right { border-left: 0; padding: 0 6px 0 0; }
+  .head-slot, .head-slot:empty { flex: none; gap: 2px; }
+  .head-member-btn, .search-btn {
+    justify-content: center; width: 40px; height: 40px; padding: 0; margin: 0;
+    border: 0; background: transparent; font-size: 19px;
   }
+  .search-btn-ico { font-size: 21px; }
+  .announce-toggle { height: 34px; padding: 0 8px; }
+  .announce-wrap { position: static; }                /* 공지 목록은 화면 폭에 맞춰 상단바 아래로 */
+  .announce-panel { left: 8px; right: 8px; width: auto; max-height: 60dvh; overflow-y: auto; }
   .topbar .right { gap: 2px; flex-shrink: 0; }
   .topbar .right .role-switch { display: none; }
-  .mob-search-btn {
-    display: flex; align-items: center; justify-content: center;
-    width: 40px; height: 40px; border: none; background: transparent;
-    font-size: 21px; color: var(--ink-2); cursor: pointer; border-radius: 10px;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .mob-search-btn:active { background: var(--hover); }
   .mob-hamburger {
     display: flex !important; align-items: center; justify-content: center;
     width: 40px; height: 40px; border: none; background: transparent; cursor: pointer;
@@ -3545,13 +3555,10 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
   .composer-act-btn { min-width: 38px; height: 38px; }
   .send { min-height: 40px; }
 
-  /* ── 채팅 헤더: 상단 탭·중복 워크스페이스명 숨김(하단 탭바/상단바로 대체) ── */
   .chat-tabs { display: none !important; }        /* 섹션 이동은 하단 탭바로 단일화 */
-  .chat-ws-name { display: none !important; }      /* 워크스페이스명은 상단바에만 */
   .chat-head { padding: 6px 12px; min-height: 0; }
-  .chat-lead-info { display: none !important; }
-  .chat-member-btn-mob { display: inline-flex !important; align-items: center; }
   .chat-scroll { padding: 12px 14px 10px; }
+  .thread { margin-left: 0; padding-left: 10px; }
   .thread-reply input { font-size: 16px; }
 
   /* ── 드로어 모바일 바로가기 ── */
@@ -3589,7 +3596,7 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
 @media (min-width: 768px) and (max-width: 1099px) {
   .body { grid-template-columns: 200px minmax(0, 1fr); }
   .topbar { grid-template-columns: 200px minmax(0, 1fr) auto; z-index: 351; }
-  .topbar .center { padding: 0 14px; }
+  .topbar .center { padding: 0 14px; gap: 8px; }
   .topbar .right { padding: 0 12px; }
   .chat-head { padding: 0 14px; }
   .col-left .hd h3 { display: none; } /* 200px 폭에서 버튼과 함께 줄바꿈되던 제목 */
@@ -3617,8 +3624,6 @@ kbd { font-family: var(--font-mono); font-size: 10px; background: var(--surface-
   .mob-hamburger { display: none !important; }
   .mob-panel-hd { display: none !important; }
   .mob-sidebar-hd { display: none !important; }
-  .mob-search-btn { display: none !important; }
-  .topbar-mob-ctx { display: none !important; }
   .mob-quicknav { display: none !important; }
 }
 
